@@ -1,0 +1,87 @@
+import mz_cli
+
+# --- parse_args: flags, positionals, defaults ---------------------------
+let r1 = mz_cli.parse_args(["--verbose", "file.txt"], [{name: "verbose", short: "v"}])
+assert_eq(r1.ok, true, "parse_args basic ok")
+assert_eq(r1.flags["verbose"], true, "parse_args long flag set")
+assert_eq(string(r1.positionals), "[file.txt]", "parse_args positional captured")
+assert_eq(r1.error, "", "parse_args success has empty error")
+
+let r2 = mz_cli.parse_args([], [{name: "verbose", short: "v"}])
+assert_eq(r2.ok, true, "parse_args empty argv ok")
+assert_eq(r2.flags["verbose"], false, "boolean flag defaults to false")
+assert_eq(string(r2.positionals), "[]", "empty positionals")
+
+# --- long options with values -------------------------------------------
+let vspec = [{name: "out", value: true}]
+assert_eq(mz_cli.parse_args(["--out=x.txt"], vspec).flags["out"], "x.txt", "--key=value form")
+assert_eq(mz_cli.parse_args(["--out", "x.txt"], vspec).flags["out"], "x.txt", "--key value form")
+assert_null(mz_cli.parse_args([], vspec).flags["out"], "value option defaults to null")
+assert_eq(mz_cli.parse_args(["--out"], vspec).ok, false, "missing value rejected")
+assert(mz_cli.parse_args(["--out"], vspec).error.contains("requires a value"), "missing value error message")
+assert_eq(mz_cli.parse_args(["--verbose=true"], [{name: "verbose"}]).ok, false, "boolean flag rejects =value")
+assert(mz_cli.parse_args(["--verbose=true"], [{name: "verbose"}]).error.contains("does not take a value"), "boolean =value error message")
+assert_eq(mz_cli.parse_args(["--nope"], [{name: "verbose"}]).ok, false, "unknown long option rejected")
+assert(mz_cli.parse_args(["--nope"], [{name: "verbose"}]).error.contains("unknown"), "unknown option error message")
+assert_eq(mz_cli.parse_args(["--out", "a", "--out", "b"], vspec).ok, false, "duplicate option rejected")
+assert(mz_cli.parse_args(["--out", "a", "--out", "b"], vspec).error.contains("more than once"), "duplicate option error message")
+
+# --- short options -------------------------------------------------------
+let abc = [{name: "all", short: "a"}, {name: "brk", short: "b"}, {name: "cfg", short: "c"}]
+let r3 = mz_cli.parse_args(["-abc"], abc)
+assert_eq(r3.ok, true, "grouped short flags parse")
+assert_eq(r3.flags["all"], true, "grouped short a")
+assert_eq(r3.flags["brk"], true, "grouped short b")
+assert_eq(r3.flags["cfg"], true, "grouped short c")
+let ospec = [{name: "out", short: "o", value: true}]
+assert_eq(mz_cli.parse_args(["-of.txt"], ospec).flags["out"], "f.txt", "short attached value")
+assert_eq(mz_cli.parse_args(["-o", "f.txt"], ospec).flags["out"], "f.txt", "short separate value")
+assert_eq(mz_cli.parse_args(["-o"], ospec).ok, false, "short missing value rejected")
+assert_eq(mz_cli.parse_args(["-z"], [{name: "zoo", short: "y"}]).ok, false, "unknown short rejected")
+
+# --- terminator and positionals ------------------------------------------
+let r4 = mz_cli.parse_args(["--", "--x", "-y"], [{name: "v"}])
+assert_eq(r4.ok, true, "terminator accepted")
+assert_eq(string(r4.positionals), "[--x, -y]", "post-terminator tokens are positional")
+assert_eq(r4.flags["v"], false, "no flags set after terminator")
+let r5 = mz_cli.parse_args(["-"], [])
+assert_eq(string(r5.positionals), "[-]", "lone '-' is positional")
+let r6 = mz_cli.parse_args(["src", "--verbose", "--out", "o.txt", "main.mz"], [{name: "verbose"}, {name: "out", value: true}])
+assert_eq(string(r6.positionals), "[src, main.mz]", "mixed argv positionals")
+assert_eq(r6.flags["verbose"], true, "mixed argv flag")
+assert_eq(r6.flags["out"], "o.txt", "mixed argv value")
+
+# --- argv / spec validation ----------------------------------------------
+assert_eq(mz_cli.parse_args("x", []).ok, false, "argv must be an array")
+assert_eq(mz_cli.parse_args([1], []).ok, false, "argv elements must be strings")
+assert_eq(mz_cli.parse_args([], "x").ok, false, "spec must be an array")
+assert_eq(mz_cli.parse_args([], [{desc: "x"}]).ok, false, "spec entries need a name")
+assert_eq(mz_cli.parse_args([], [{name: "a b"}]).ok, false, "spec names are bare keys")
+assert_eq(mz_cli.parse_args([], [{name: "a"}, {name: "a"}]).ok, false, "duplicate spec names rejected")
+assert_eq(mz_cli.parse_args([], [{name: "a", short: "v"}, {name: "b", short: "v"}]).ok, false, "duplicate shorts rejected")
+assert_eq(mz_cli.parse_args([], [{name: "a", short: "xy"}]).ok, false, "multi-char short rejected")
+
+# --- usage_text -----------------------------------------------------------
+let uspec = [{name: "verbose", short: "v", desc: "Enable verbose output"}, {name: "out", value: true, desc: "Output file"}]
+assert_eq(mz_cli.usage_text(uspec), "Options:\n  --verbose, -v  Enable verbose output\n  --out <value>  Output file", "usage_text rendering")
+assert_eq(mz_cli.usage_text([]), "Options:", "usage_text empty spec")
+assert_eq(mz_cli.usage_text("x").ok, false, "usage_text rejects non-array spec")
+assert_eq(mz_cli.usage_text([{}]).ok, false, "usage_text rejects entries without names")
+assert_eq(mz_cli.usage_text([{name: "a", short: "ab"}]).ok, false, "usage_text rejects multi-char shorts")
+
+# --- is_help_requested ----------------------------------------------------
+assert_eq(mz_cli.is_help_requested(["--help"]), true, "--help detected")
+assert_eq(mz_cli.is_help_requested(["-h"]), true, "-h detected")
+assert_eq(mz_cli.is_help_requested(["run", "--help"]), true, "help later in argv")
+assert_eq(mz_cli.is_help_requested(["--", "--help"]), false, "help after terminator ignored")
+assert_eq(mz_cli.is_help_requested(["run"]), false, "no help flag")
+assert_eq(mz_cli.is_help_requested("x"), false, "non-array argv")
+assert_eq(mz_cli.is_help_requested([1, "--help"]), false, "non-string tokens rejected")
+
+# --- exit_code_for --------------------------------------------------------
+assert_eq(mz_cli.exit_code_for({ok: true, flags: {}, positionals: [], error: ""}), 0, "success exit code")
+assert_eq(mz_cli.exit_code_for({ok: false, error: "boom"}), 1, "failure exit code")
+assert_eq(mz_cli.exit_code_for("not a map"), 2, "invalid result shape exit code")
+assert_eq(mz_cli.exit_code_for({}), 2, "result without ok field")
+
+echo("mz_cli: all tests passed")

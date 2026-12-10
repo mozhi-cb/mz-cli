@@ -1,0 +1,275 @@
+/* mz_cli — command-line argument parsing utilities for Mozhi.
+ * Every public function validates its arguments first and returns a
+ * structured {ok: false, error: "..."} result for invalid input, so no
+ * call can abort the interpreter. All helper logic is inlined. */
+
+pub fn parse_args(argv, spec) {
+    if typeof(argv) != "array" {
+        return {ok: false, flags: {}, positionals: [], error: "parse_args: argv must be an array of strings, got " + typeof(argv)}
+    }
+    let ai = 0
+    while ai < len(argv) {
+        if typeof(argv[ai]) != "string" {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: argv element at index " + string(ai) + " must be a string, got " + typeof(argv[ai])}
+        }
+        ai = ai + 1
+    }
+    if typeof(spec) != "array" {
+        return {ok: false, flags: {}, positionals: [], error: "parse_args: spec must be an array of option maps, got " + typeof(spec)}
+    }
+    let longmap = {}
+    let shortmap = {}
+    let si = 0
+    while si < len(spec) {
+        let ent = spec[si]
+        if typeof(ent) != "map" {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: spec entry at index " + string(si) + " must be a map, got " + typeof(ent)}
+        }
+        let nm = ent["name"]
+        if typeof(nm) != "string" or len(nm) == 0 {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: spec entry at index " + string(si) + " needs a non-empty string 'name'"}
+        }
+        let ki = 0
+        while ki < len(nm) {
+            let kc = slice(nm, ki, ki + 1)
+            let okc = (kc >= "a" and kc <= "z") or (kc >= "A" and kc <= "Z") or (kc >= "0" and kc <= "9") or kc == "_" or kc == "-"
+            if okc == false {
+                return {ok: false, flags: {}, positionals: [], error: "parse_args: spec name '" + nm + "' may only contain letters, digits, '-' and '_'"}
+            }
+            ki = ki + 1
+        }
+        if longmap.has(nm) {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: duplicate option name '" + nm + "' in spec"}
+        }
+        let sh = ent["short"]
+        if typeof(sh) == "string" and len(sh) == 1 {
+            if shortmap.has(sh) {
+                return {ok: false, flags: {}, positionals: [], error: "parse_args: duplicate short flag '-" + sh + "' in spec"}
+            }
+            shortmap[sh] = ent
+        } else {
+            if typeof(sh) != "null" {
+                return {ok: false, flags: {}, positionals: [], error: "parse_args: spec entry '" + nm + "': 'short' must be a single-character string or null/omitted"}
+            }
+        }
+        if typeof(ent["value"]) != "boolean" and typeof(ent["value"]) != "null" {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: spec entry '" + nm + "': 'value' must be a boolean"}
+        }
+        if typeof(ent["desc"]) != "string" and typeof(ent["desc"]) != "null" {
+            return {ok: false, flags: {}, positionals: [], error: "parse_args: spec entry '" + nm + "': 'desc' must be a string"}
+        }
+        longmap[nm] = ent
+        si = si + 1
+    }
+    let flags = {}
+    si = 0
+    while si < len(spec) {
+        let ent2 = spec[si]
+        if ent2["value"] == true {
+            flags[ent2["name"]] = null
+        } else {
+            flags[ent2["name"]] = false
+        }
+        si = si + 1
+    }
+    let positionals = []
+    let seen = {}
+    let i = 0
+    let terminated = false
+    while i < len(argv) {
+        let tok = argv[i]
+        i = i + 1
+        if terminated {
+            positionals.push(tok)
+        } else if tok == "--" {
+            terminated = true
+        } else if slice(tok, 0, 2) == "--" and len(tok) > 2 {
+            let body = slice(tok, 2, len(tok))
+            let eq = index(body, "=")
+            if eq >= 0 {
+                let name = slice(body, 0, eq)
+                let val = slice(body, eq + 1, len(body))
+                if longmap.has(name) == false {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: unknown option '--" + name + "'"}
+                }
+                let ent3 = longmap[name]
+                if ent3["value"] != true {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + name + "' does not take a value"}
+                }
+                if seen.has(name) {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + name + "' given more than once"}
+                }
+                flags[name] = val
+                seen[name] = true
+            } else {
+                let name2 = body
+                if longmap.has(name2) == false {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: unknown option '--" + name2 + "'"}
+                }
+                let ent4 = longmap[name2]
+                if seen.has(name2) {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + name2 + "' given more than once"}
+                }
+                if ent4["value"] == true {
+                    if i >= len(argv) {
+                        return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + name2 + "' requires a value"}
+                    }
+                    flags[name2] = argv[i]
+                    seen[name2] = true
+                    i = i + 1
+                } else {
+                    flags[name2] = true
+                    seen[name2] = true
+                }
+            }
+        } else if slice(tok, 0, 1) == "-" and len(tok) > 1 {
+            let p = 1
+            while p < len(tok) {
+                let c = slice(tok, p, p + 1)
+                if shortmap.has(c) == false {
+                    return {ok: false, flags: {}, positionals: [], error: "parse_args: unknown option '-" + c + "'"}
+                }
+                let ent5 = shortmap[c]
+                let nm5 = ent5["name"]
+                if ent5["value"] == true {
+                    if seen.has(nm5) {
+                        return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + nm5 + "' given more than once"}
+                    }
+                    let rest = slice(tok, p + 1, len(tok))
+                    if len(rest) > 0 {
+                        flags[nm5] = rest
+                    } else {
+                        if i >= len(argv) {
+                            return {ok: false, flags: {}, positionals: [], error: "parse_args: option '-" + c + "' requires a value"}
+                        }
+                        flags[nm5] = argv[i]
+                        i = i + 1
+                    }
+                    seen[nm5] = true
+                    p = len(tok)
+                } else {
+                    if seen.has(nm5) {
+                        return {ok: false, flags: {}, positionals: [], error: "parse_args: option '--" + nm5 + "' given more than once"}
+                    }
+                    flags[nm5] = true
+                    seen[nm5] = true
+                    p = p + 1
+                }
+            }
+        } else {
+            positionals.push(tok)
+        }
+    }
+    return {ok: true, flags: flags, positionals: positionals, error: ""}
+}
+
+pub fn usage_text(spec) {
+    if typeof(spec) != "array" {
+        return {ok: false, error: "usage_text: spec must be an array of option maps, got " + typeof(spec)}
+    }
+    let si = 0
+    while si < len(spec) {
+        let ent = spec[si]
+        if typeof(ent) != "map" {
+            return {ok: false, error: "usage_text: spec entry at index " + string(si) + " must be a map, got " + typeof(ent)}
+        }
+        let nm = ent["name"]
+        if typeof(nm) != "string" or len(nm) == 0 {
+            return {ok: false, error: "usage_text: spec entry at index " + string(si) + " needs a non-empty string 'name'"}
+        }
+        let ki = 0
+        while ki < len(nm) {
+            let kc = slice(nm, ki, ki + 1)
+            let okc = (kc >= "a" and kc <= "z") or (kc >= "A" and kc <= "Z") or (kc >= "0" and kc <= "9") or kc == "_" or kc == "-"
+            if okc == false {
+                return {ok: false, error: "usage_text: spec name '" + nm + "' may only contain letters, digits, '-' and '_'"}
+            }
+            ki = ki + 1
+        }
+        let sh = ent["short"]
+        if typeof(sh) != "string" and typeof(sh) != "null" {
+            return {ok: false, error: "usage_text: spec entry '" + nm + "': 'short' must be a single-character string or null/omitted"}
+        }
+        if typeof(sh) == "string" and len(sh) != 1 {
+            return {ok: false, error: "usage_text: spec entry '" + nm + "': 'short' must be a single-character string or null/omitted"}
+        }
+        if typeof(ent["value"]) != "boolean" and typeof(ent["value"]) != "null" {
+            return {ok: false, error: "usage_text: spec entry '" + nm + "': 'value' must be a boolean"}
+        }
+        if typeof(ent["desc"]) != "string" and typeof(ent["desc"]) != "null" {
+            return {ok: false, error: "usage_text: spec entry '" + nm + "': 'desc' must be a string"}
+        }
+        si = si + 1
+    }
+    let rows = []
+    let maxlen = 0
+    si = 0
+    while si < len(spec) {
+        let ent2 = spec[si]
+        let left = "  --" + ent2["name"]
+        if ent2["value"] == true {
+            left = left + " <value>"
+        }
+        if typeof(ent2["short"]) == "string" {
+            left = left + ", -" + ent2["short"]
+        }
+        let d = ent2["desc"]
+        if typeof(d) != "string" {
+            d = ""
+        }
+        if len(left) > maxlen {
+            maxlen = len(left)
+        }
+        rows.push({left: left, desc: d})
+        si = si + 1
+    }
+    let out = "Options:"
+    let ri = 0
+    while ri < len(rows) {
+        let row = rows[ri]
+        let pad = maxlen - len(row["left"]) + 2
+        let spaces = ""
+        let pj = 0
+        while pj < pad {
+            spaces = spaces + " "
+            pj = pj + 1
+        }
+        out = out + "\n" + row["left"] + spaces + row["desc"]
+        ri = ri + 1
+    }
+    return out
+}
+
+pub fn exit_code_for(result) {
+    if typeof(result) != "map" {
+        return 2
+    }
+    if result["ok"] == true {
+        return 0
+    }
+    if result["ok"] == false {
+        return 1
+    }
+    return 2
+}
+
+pub fn is_help_requested(argv) {
+    if typeof(argv) != "array" {
+        return false
+    }
+    let i = 0
+    while i < len(argv) {
+        let tok = argv[i]
+        if typeof(tok) != "string" {
+            return false
+        }
+        if tok == "--" {
+            return false
+        }
+        if tok == "-h" or tok == "--help" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}

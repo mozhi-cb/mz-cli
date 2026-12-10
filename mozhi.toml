@@ -1,0 +1,11 @@
+[package]
+name = "mz_cli"
+version = "1.0.0"
+description = "Command-line argument parsing utilities for Mozhi"
+authors = ["mozhi-cb"]
+license = "MIT"
+main = "src/main.mz"
+entry = "src/main.mz"
+type = "library"
+
+[dependencies]

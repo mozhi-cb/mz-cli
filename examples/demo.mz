@@ -1,0 +1,24 @@
+/* mz_cli demo — parse a simulated command line against an option spec. */
+import mz_cli
+
+let spec = [
+    {name: "verbose", short: "v", desc: "Enable verbose output"},
+    {name: "out", short: "o", value: true, desc: "Output file"},
+    {name: "format", value: true, desc: "Output format"}
+]
+
+let argv = ["build", "--verbose", "-o", "dist.out", "--format=fast", "--", "--not-a-flag"]
+let r = mz_cli.parse_args(argv, spec)
+if r.ok {
+    echo("flags:       " + string(r.flags))
+    echo("positionals: " + string(r.positionals))
+} else {
+    echo("parse failed: " + r.error)
+}
+echo("---- usage ----")
+echo(mz_cli.usage_text(spec))
+echo("help requested: " + string(mz_cli.is_help_requested(argv)))
+echo("exit code:      " + string(mz_cli.exit_code_for(r)))
+
+let bad = mz_cli.parse_args(["--unknown"], spec)
+echo("invalid input handled: " + string(bad.ok) + " / " + bad.error)
